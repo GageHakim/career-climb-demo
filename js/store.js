@@ -65,10 +65,15 @@ const key = i => i.slot + ':' + i.id;
 store.has = (p, i) => i.free || p.owned.includes(key(i));
 
 /* ---------- bananas ---------- */
+/* Testing only: infinite bananas, switched on in the shop for one player. The real count is not touched. Never works on the demo website. */
+G.canRich = !location.hostname.endsWith('.github.io');
+G.rich = p => G.canRich && !!p?.rich;
+G.wallet = p => G.rich(p) ? Infinity : p.bananas || 0;
+G.walletText = p => G.rich(p) ? '∞' : String(p.bananas || 0);
 store.earn = n => { const p = store.me(); if (!p || !(n > 0)) return 0; p.bananas = (p.bananas || 0) + Math.round(n); save(); return Math.round(n); };
 store.buy = i => {
-  const p = store.me(); if (!p || !i.price || store.has(p, i) || (p.bananas || 0) < i.price) return false;
-  p.bananas -= i.price; p.owned.push(key(i)); p.look[i.slot] = i.id; save(); return true;
+  const p = store.me(); if (!p || !i.price || store.has(p, i) || G.wallet(p) < i.price) return false;
+  if (!G.rich(p)) p.bananas -= i.price; p.owned.push(key(i)); p.look[i.slot] = i.id; save(); return true;
 };
 /* Remember which keys get missed. Older misses fade, so the list follows the learner. */
 store.addMiss = miss => { const p = store.me(); if (!p) return; const m = p.miss || {}; Object.keys(m).forEach(k => { m[k] *= .8; if (m[k] < .5) delete m[k]; }); Object.entries(miss).forEach(([k, n]) => { m[k] = (m[k] || 0) + n; }); p.miss = m; save(); };

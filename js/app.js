@@ -119,7 +119,7 @@ function start() {
   const T = [
     ['play', first ? 'Start here' : 'Play', first ? 'See how fast you type' : all ? 'Play again from the start' : `Next: ${next.name}`],
     ['map', 'Levels', `${s.levels} of ${G.LEVELS.length} done`], ['practice', 'Practice', 'Typing, reading and writing'], ['check', 'Speed check', s.sinceCheck >= 6 ? 'Time for a new check' : 'One minute test'],
-    ['shop', 'Shop', `You have ${p.bananas || 0} bananas`], ['character', 'My character', 'Change your look'], ['progress', 'My progress', s.gain > 0 ? `${s.gain} wpm faster` : 'See your speed'], ['board', 'Scoreboard', 'See how others are doing']];
+    ['shop', 'Shop', `You have ${G.rich(p) ? 'infinite' : p.bananas || 0} bananas`], ['character', 'My character', 'Change your look'], ['progress', 'My progress', s.gain > 0 ? `${s.gain} wpm faster` : 'See your speed'], ['board', 'Scoreboard', 'See how others are doing']];
   $('tiles8').innerHTML = T.filter(([id]) => !G.plain() || id !== 'shop' && id !== 'character').map(([id, n, sub]) => `<button data-go="${id}" class="${id === 'play' ? 'first' : ''}">${id === 'character' ? `<canvas data-look='${JSON.stringify(p.look)}'></canvas>` : `<svg viewBox="0 0 64 64" aria-hidden="true">${ICON[id]}</svg>`}<b>${n}</b><small>${esc(sub)}</small></button>`).join('');
   $('tiles8').onclick = e => { const id = e.target.closest('[data-go]')?.dataset.go; if (!id) return; id === 'play' ? play(first ? G.CHECK : next) : id === 'check' ? play(G.CHECK) : go(id); };
   paintMinis();
@@ -127,7 +127,7 @@ function start() {
 
 /* ---------- practice ---------- */
 let topic = 'common';
-const purse = () => { const p = store.me(); $('purse').hidden = !p || G.plain(); if (p) $('purse').innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3c-1 9 4 16 15 15-1 3-5 4-9 3C4 19 1 11 3 4z"/></svg>${p.bananas || 0}<span class="sr"> bananas. Open the shop.</span>`; };
+const purse = () => { const p = store.me(); $('purse').hidden = !p || G.plain(); if (p) $('purse').innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3c-1 9 4 16 15 15-1 3-5 4-9 3C4 19 1 11 3 4z"/></svg>${G.walletText(p)}<span class="sr"> bananas. Open the shop.</span>`; };
 const reading = (x, set) => ({ id: 'read-' + x.id, name: x.name, practice: true, act: 'read', piece: x, set, goal: 'Read it, answer the questions, then write about it.' });
 const nextPractice = l => { if (l.endless) return l; if (l.piece) { const all = G.readings(l.set), at = all.findIndex(x => x.id === l.piece.id); return reading(all.find(x => !G.readDone(x.id)) || all[(at + 1) % all.length], l.set); } const list = [G.STORIES, G.FABLES, G.BOOKS, G.MAILS].find(a => a.includes(l)), done = readIds(); return list.find(x => !done.has(x.id)) || list[(list.indexOf(l) + 1) % list.length]; };
 const readIds = () => new Set(store.me().runs.map(r => r.id));
@@ -152,12 +152,14 @@ let pick = null;
 const NEW = { fx: 'none', coat: 'none' }, slotOf = s => ({ ...NEW, ...store.me().look, ...(s ? { [s.slot]: s.id } : {}) });
 function shop() {
   const p = store.me(); if (!pick) pick = G.ITEMS.find(i => i.price && !store.has(p, i)) || G.ITEMS.find(i => i.price);
-  $('goods').innerHTML = G.SLOTS.map(([s, n]) => `<h3>${n}</h3><div class="shelf">${G.ITEMS.filter(i => i.price && i.slot === s).map(i => `<button data-g="${s}:${i.id}" aria-pressed="${pick === i}"><canvas data-live data-look='${JSON.stringify({ species: p.look.species, hat: 'none', shirt: 'none', extra: 'none', [s]: i.id })}'></canvas><b>${i.name}</b><small class="${store.has(p, i) ? 'own' : (p.bananas || 0) >= i.price ? 'can' : ''}">${store.has(p, i) ? 'Yours' : i.price + ' bananas'}</small></button>`).join('')}</div>`).join('');
+  $('goods').innerHTML = G.SLOTS.map(([s, n]) => `<h3>${n}</h3><div class="shelf">${G.ITEMS.filter(i => i.price && i.slot === s).map(i => `<button data-g="${s}:${i.id}" aria-pressed="${pick === i}"><canvas data-live data-look='${JSON.stringify({ species: p.look.species, hat: 'none', shirt: 'none', extra: 'none', [s]: i.id })}'></canvas><b>${i.name}</b><small class="${store.has(p, i) ? 'own' : G.wallet(p) >= i.price ? 'can' : ''}">${store.has(p, i) ? 'Yours' : i.price + ' bananas'}</small></button>`).join('')}</div>`).join('');
+  $('richBtn').hidden = !G.canRich; $('richBtn').setAttribute('aria-pressed', G.rich(p)); $('richBtn').textContent = `Infinite bananas: ${G.rich(p) ? 'on' : 'off'}`;
   deal(); paintMinis();
 }
+$('richBtn').onclick = () => { const p = store.me(); p.rich = !p.rich; store.save(); purse(); shop(); };
 function deal() {
-  const p = store.me(), own = store.has(p, pick), on = (p.look[pick.slot] || 'none') === pick.id, short = pick.price - (p.bananas || 0);
-  $('deal').innerHTML = `<h3>${pick.name}</h3><p>${own ? on ? 'You are wearing it.' : 'You own this.' : short > 0 ? `${pick.price} bananas. You need ${short} more.` : `${pick.price} bananas. You have ${p.bananas}.`}</p><button class="btn main" id="dealBtn" ${!own && short > 0 ? 'disabled' : ''}>${own ? on ? 'Take it off' : 'Wear it' : 'Buy and wear'}</button>`;
+  const p = store.me(), own = store.has(p, pick), on = (p.look[pick.slot] || 'none') === pick.id, short = pick.price - G.wallet(p);
+  $('deal').innerHTML = `<h3>${pick.name}</h3><p>${own ? on ? 'You are wearing it.' : 'You own this.' : short > 0 ? `${pick.price} bananas. You need ${short} more.` : `${pick.price} bananas. You have ${G.rich(p) ? 'infinite bananas' : p.bananas}.`}</p><button class="btn main" id="dealBtn" ${!own && short > 0 ? 'disabled' : ''}>${own ? on ? 'Take it off' : 'Wear it' : 'Buy and wear'}</button>`;
   $('dealBtn').onclick = () => { if (own) { p.look[pick.slot] = on ? 'none' : pick.id; store.save(); } else if (store.buy(pick)) { cheer = performance.now() + 2200; G.tune(); } purse(); shop(); $('dealBtn').focus(); };
 }
 let cheer = 0;

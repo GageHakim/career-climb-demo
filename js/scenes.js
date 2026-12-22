@@ -16,10 +16,10 @@ G.UNIT = 13;                       // world units climbed per correct letter
 S.start = o => Object.assign(S, {
   on: true, env: o.env, goal: o.goal, fruits: o.fruits || [], look: o.look,
   d: 0, v: 0, target: 0, debt: 0, cam: 0, slipT: 0, spin: 0, spinT: 0, shake: 0, streak: 0, won: 0, sway: 0, swayV: 0, wrong: 0, last: performance.now(),
-  phase: 0, turn: 0, parts: [], marks: [], pops: [], chute: 0,
+  phase: 0, crawl: 0, rest: 0, climb: 0, beat: null, turn: 0, parts: [], marks: [], pops: [], chute: 0,
   hands: [{ y: 70, sw: 0 }, { y: 45, sw: 0 }], feet: [{ y: -55, sw: 0 }, { y: -72, sw: 0 }]
 });
-S.go = d => { S.target = d; S.last = performance.now(); };
+S.go = d => { S.target = d; S.rest = 0; S.last = performance.now(); };
 S.miss = () => { S.wrong = 1; };                        // one wrong letter: a wobble
 S.slip = () => {                                        // a whole word wrong: a slip
   S.debt = 105; S.slipT = .6; S.v = 0; S.streak = 0; S.shake = calm ? 0 : 1; S.spinT = 1;
@@ -37,11 +37,11 @@ S.fruit = (i, got) => {
 };
 S.finish = () => {
   if (S.goal == null) S.goal = S.d + 230;
-  S.won = .001; S.debt = 0; S.target = S.goal + (S.env === 'dive' ? 0 : 88);
+  S.won = .001; S.debt = 0; S.target = S.goal + (S.env === 'dive' ? 0 : S.env === 'swim' ? -80 : 88);     // a swimmer stops at the edge of the dock
 };
 const part = (color, x, up, sp) => ({ x, d: S.d + up, vx: (Math.random() - .5) * sp * 1.6, vd: Math.random() * sp, life: 1, color, r: 2 + Math.random() * 4, rot: Math.random() * 6 });
 const spark = (color, x, up, sp) => S.parts.push(part(color, x, up, sp));
-const pop = (text, color) => S.pops.push({ text, color, t: 0 });
+const pop = (text, color) => { S.pops = [{ text, color, t: 0 }]; };    // one message at a time
 
 /* ---------- motion ---------- */
 function step(dt) {
@@ -59,7 +59,12 @@ function step(dt) {
   S.cam = clamp(S.cam, S.d - 85, S.d + 110);
   S.shake = Math.max(0, S.shake - dt * 2.4); S.wrong = Math.max(0, S.wrong - dt * 4); S.spinT = Math.max(0, S.spinT - dt * 1.4);
   if (S.won) S.won += dt;
-  S.phase += Math.abs(dd) * .028 + dt * (S.env === 'swim' ? 1.1 : 0);
+  S.rest += dt;
+  if (S.env === 'swim') {
+    const swimming = !down && (S.rest < 1.3 || Math.abs(S.v) > 20); S.crawl += ((swimming ? 1 : 0) - S.crawl) * (1 - Math.exp(-dt * 4));
+    S.phase += (clamp(Math.abs(dd) * .028, 0, dt * 7) + dt * 1.6) * S.crawl;
+    if (S.climb > 0) S.climb += dt; else if (S.won && Math.abs(S.target - S.d) < 14) { S.climb = .001; S.target = S.goal + 124; for (let i = 0; i < 14; i++) spark('#dff7ff', (i % 2 ? 1 : -1) * 30, 0, 150); }
+  } else S.phase += Math.abs(dd) * .028;
 
   // hands and feet hold their place on the tree and let go only when they must reach
   const gait = (arr, lo, hi) => {
@@ -82,7 +87,7 @@ function step(dt) {
   }
   if (S.streak >= 10 && S.v > 40 && Math.random() < dt * 30) spark(Math.random() < .5 ? '#ffb627' : '#ffe58a', (Math.random() - .5) * 60, -70, 40);
   if (S.won && S.won < 2.6 && Math.random() < dt * 60) S.parts.push({ x: (Math.random() - .5) * 400, d: S.d + 260, vx: (Math.random() - .5) * 60, vd: -60, life: 1.8, color: ['#ffb627', '#ff6b4a', '#7ed07a', '#6fc3ff', '#ff6fae'][Math.random() * 5 | 0], r: 5, rot: Math.random() * 6 });
-  S.parts = S.parts.filter(p => { p.life -= dt * 1.1; p.vd -= 420 * dt * (p.r === 5 ? .3 : 1); p.x += p.vx * dt; p.d += p.vd * dt; p.rot += dt * 6; return p.life > 0; });
+  S.parts = S.parts.filter(p => { p.life -= dt * 1.1; p.vd -= p.r !== 5 && S.env === 'swim' ? p.vd * 3 * dt : 420 * dt * (p.r === 5 ? .3 : 1); p.x += p.vx * dt; p.d += p.vd * dt; p.rot += dt * 6; return p.life > 0; });
   S.fruits.forEach(f => { if (f.state) f.t += dt; });
   S.pops = S.pops.filter(p => (p.t += dt) < 1.3);
 }
@@ -179,7 +184,7 @@ const ENV = {
   },
   swim(c, W, H, k, A, t, q) {
     const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, mix('#1aa7b8', '#2fc4c9', q)); g.addColorStop(1, '#0e7f9c'); c.fillStyle = g; c.fillRect(0, 0, W, H);
-    rows(S.cam, 170, .75, k, H, A, 1, (i, y) => { const x = W * .2 + ((rnd(i) * W + t / (18 + rnd(i) * 14)) % (W * .7)); c.fillStyle = '#0a5e7788'; c.beginPath(); c.ellipse(x, y, 24 * k, 9 * k, 0, 0, 7); c.fill(); c.beginPath(); c.moveTo(x - 20 * k, y); c.lineTo(x - 38 * k, y - 11 * k); c.lineTo(x - 38 * k, y + 11 * k); c.fill(); });
+    rows(S.cam, 170, .75, k, H, A, 1, (i, y) => { const x = (rnd(i) * W + (calm ? 0 : t) / (18 + rnd(i) * 14)) % (W + 100 * k) - 50 * k; c.fillStyle = '#0a5e7788'; c.beginPath(); c.ellipse(x, y, 24 * k, 9 * k, 0, 0, 7); c.fill(); c.beginPath(); c.moveTo(x - 20 * k, y); c.lineTo(x - 38 * k, y - 11 * k); c.lineTo(x - 38 * k, y + 11 * k); c.fill(); });
     c.lineCap = 'round';
     rows(S.cam, 34, 1, k, H, A, 1, (i, y) => { c.strokeStyle = i % 3 ? '#ffffff2e' : '#ffffff60'; c.lineWidth = 3; const x = W * (.12 + rnd(i) * .7) + Math.sin(t / 900 + i) * 9, w = 24 + rnd(i + 4) * 46; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + w / 2, y - 9 + Math.sin(t / 500 + i) * 4, x + w, y); c.stroke(); });
     rows(S.cam, 60, 1, k, H, A, 1, (i, y) => [-1, 1].forEach(s => {
@@ -188,7 +193,7 @@ const ENV = {
       if (i % 3 === 0) leaves(c, x, y, r * 1.25, i % 2 ? '#2f9a55' : '#4db96a', i, t);
     }));
     rows(S.cam, 300, 1, k, H, A, 1, (i, y) => { if (i < 1) return; const x = W * (i % 2 ? .2 : .8), r = 27 * k; c.fillStyle = '#3fae62'; c.beginPath(); c.moveTo(x, y); c.arc(x, y, r, .5, 6); c.closePath(); c.fill(); c.fillStyle = '#ff9ac0'; for (let j = 0; j < 5; j++) { c.beginPath(); c.ellipse(x + Math.cos(j * 1.26) * 8 * k, y + Math.sin(j * 1.26) * 8 * k, 7 * k, 4 * k, j * 1.26, 0, 7); c.fill(); } });
-    if (S.goal != null) { const y = A - (S.goal - S.cam) * k; c.fillStyle = '#7a4d2b'; c.fillRect(0, y - 190 * k, W, 200 * k); c.fillStyle = '#c08a55'; for (let i = 0; i < 6; i++) c.fillRect(0, y - (190 - i * 32) * k, W, 27 * k); banner(c, W / 2, y - 185 * k, k, t); }
+    if (S.goal != null) { const y = A - (S.goal + 38 - S.cam) * k; c.fillStyle = '#7a4d2b'; c.fillRect(0, y - 190 * k, W, 200 * k); c.fillStyle = '#c08a55'; for (let i = 0; i < 6; i++) c.fillRect(0, y - (190 - i * 32) * k, W, 27 * k); banner(c, W / 2, y - 185 * k, k, t); }
     if (S.cam < 500) { const y = A + (S.cam + 110) * k; c.fillStyle = '#f0dca0'; c.beginPath(); c.moveTo(0, y); c.quadraticCurveTo(W / 2, y + 40, W, y); c.lineTo(W, H + 400); c.lineTo(0, H + 400); c.fill(); }
   },
   dive(c, W, H, k, A, t, q) {
@@ -247,17 +252,39 @@ function actor(c, W, H, k, A, t) {
     o.rot = S.sway * .55 + (slip ? .16 : 0) + Math.sin(t / 40) * S.wrong * .06; o.head = -S.sway * .3 + (idle ? b * .05 : 0);
     o.sq = clamp(S.v / 2600, -.1, .12) + (S.v < 20 ? b * .012 : 0);
   } else if (S.env === 'swim') {
-    const p = S.phase, arm = s => { const a = p + (s > 0 ? Math.PI : 0), f = Math.cos(a); return [s * (34 + 30 * Math.abs(Math.sin(a))), -46 - f * 58]; };
-    c.strokeStyle = '#ffffff66'; c.lineWidth = 4 * k; [-1, 1].forEach(s => { for (let i = 1; i < 4; i++) { c.globalAlpha = .75 - i * .18; c.beginPath(); c.moveTo(x + s * 26 * k, y + (i * 22 - 20) * k); c.quadraticCurveTo(x + s * (42 + i * 10) * k, y + (40 + i * 26) * k, x + s * (54 + i * 16 + fast * 20) * k, y + (90 + i * 34) * k); c.stroke(); } }); c.globalAlpha = 1;
-    o.hands = [arm(-1), arm(1)]; o.feet = [[-20, 82 + Math.sin(t / 70) * 11], [20, 82 - Math.sin(t / 70) * 11]];
-    o.rot = Math.sin(p) * .13 + (S.spinT && !calm ? Math.sin(S.spinT * Math.PI) * .9 : 0); o.head = -o.rot * .7; o.elbow = 1;
-    if (S.won && landed) { o.hands = [[-44, -92], [44, -92]]; o.mood = 'happy'; o.back = true; o.rot = 0; }
-    c.globalAlpha = S.spinT > .4 ? .65 : 1;
-    if (S.v > 40 && Math.random() < .4) S.parts.push({ x: (Math.random() - .5) * 60, d: S.d - 95, vx: (Math.random() - .5) * 80, vd: 50, life: .6, color: '#e6fbff', r: 3 + Math.random() * 4, rot: 0 });
+    /* Front crawl, seen from above. Each arm pulls back under the water, then swings forward over it. The arms are half a turn apart.
+       go is 1 while swimming and 0 while resting, when the animal floats and paddles gently. */
+    const go = S.crawl, p = S.phase, ease = u => u * u * (3 - 2 * u), slow = calm ? 0 : t, dunk = S.spinT > 0 ? Math.sin(S.spinT * Math.PI) : 0;
+    const arm = i => {
+      const s = i ? 1 : -1, f = (p / (Math.PI * 2) + i * .5) % 1, pull = f < .55, u = pull ? f / .55 : (f - .55) / .45, e = ease(u), hump = Math.sin(u * Math.PI);
+      const swim = pull ? [20 + 14 * e + 10 * hump, -100 + 136 * e] : [34 - 14 * e + 36 * hump, 36 - 136 * e], rest = [64 + Math.sin(slow / 460) * 9, -6 + Math.cos(slow / 460) * 9];
+      return { at: [s * lerp(rest[0], swim[0], go), lerp(rest[1], swim[1], go)], wet: lerp(.8, pull ? Math.min(1, u * 5) : Math.max(0, 1 - u * 5), go) };
+    };
+    const a = [arm(0), arm(1)], kick = Math.sin(p * 3) * 7 * go + Math.sin(slow / 380) * 5 * (1 - go);
+    o.hands = a.map(h => h.at); o.feet = [[-15, 91 + kick], [15, 91 - kick]]; o.wet = [a[0].wet, a[1].wet, 1]; o.elbow = 1;
+    o.tail = Math.sin(slow / 700) * .5; o.lx = S.rest > 2.5 ? Math.sin(t / 900) : 0; o.sq = 0;
+    o.x += Math.sin(p) * 3 * k * go; o.y += Math.sin(slow / 600) * 2.5 * k * (1 - go);
+    o.rot = Math.sin(p) * .07 * go + (calm ? 0 : Math.sin(S.spinT * Math.PI * 3) * .32 * S.spinT); o.head = -o.rot * .7;
+    if (S.climb > 0) {                                      // out of the water and up on the dock
+      const e = Math.min(1, S.climb / .55), feet = lerp(S.goal - 166, S.goal + 52, ease(e)), hop = calm ? 0 : Math.sin(e * Math.PI) * 26;
+      G.stand(c, x, A - (feet + hop - S.cam) * k, k, S.look, t, { cheer: true }); return;
+    }
+    const ring = (r, al) => { c.globalAlpha = al; c.beginPath(); c.ellipse(o.x, o.y + 6 * k, r * .72 * k, r * k, 0, 0, 7); c.stroke(); };
+    c.save(); c.lineCap = 'round'; c.strokeStyle = '#fff'; c.lineWidth = 3 * k;
+    if (go < .98) [0, .5].forEach(q => { const u = (slow / 2600 + q) % 1; ring(62 + u * 46, (1 - go) * .4 * Math.sin(u * Math.PI)); });      // ripples while resting
+    if (dunk > .02) [0, 22].forEach(r => ring(74 + (1 - S.spinT) * 70 + r, dunk * .6));
+    const wake = go * clamp(S.v / 60, .25, 1);
+    [-1, 1].forEach(s => [0, 1].forEach(i => { c.globalAlpha = wake * (.5 - i * .2); c.lineWidth = (4 - i) * k; c.beginPath(); c.moveTo(o.x + s * (34 + i * 12) * k, o.y + (4 + i * 22) * k); c.quadraticCurveTo(o.x + s * (44 + i * 14) * k, o.y + (60 + i * 20) * k, o.x + s * (62 + i * 20 + fast * 14) * k, o.y + (118 + i * 22 + fast * 20) * k); c.stroke(); }));
+    c.restore();
+    const beat = Math.floor(p / Math.PI); if (beat !== S.beat) { if (S.beat != null && go > .6) for (let i = 0; i < 5; i++) spark('#e6fbff', (beat % 2 ? 1 : -1) * 26, 104, 60); S.beat = beat; }   // a hand goes in
+    if (S.v > 15 && go > .5 && Math.random() < .35) S.parts.push({ x: (Math.random() - .5) * 46, d: S.d - 98, vx: (Math.random() - .5) * 60, vd: 40, life: .55, color: '#e6fbff', r: 2.5 + Math.random() * 3.500, rot: 0 });
+    G.beast(c, o);
+    if (dunk > .02) { const g = c.createRadialGradient(0, 0, 30, 0, 0, 125); g.addColorStop(0, '#1490aa'); g.addColorStop(.6, '#1490aacc'); g.addColorStop(1, '#1490aa00'); c.save(); c.translate(o.x, o.y); c.scale(k, k); c.globalAlpha = dunk * .55; c.fillStyle = g; c.beginPath(); c.arc(0, 0, 125, 0, 7); c.fill(); c.restore(); }   // under for a moment
+    return;
   } else {
     const w = i => calm ? 0 : Math.sin(t / 55 + i * 2) * 6, near = S.goal != null && S.goal - S.d < 520;
     S.chute += ((near || S.won ? 1 : 0) - S.chute) * .07;
-    o.back = false; o.pack = true; o.ly = 1; o.x += Math.sin(t / 900) * 16 * k * (1 - S.chute);
+    o.back = false; o.pack = true; o.falling = true; o.ly = 1; o.x += Math.sin(t / 900) * 16 * k * (1 - S.chute);
     const u = S.chute;
     o.hands = [[lerp(-84, -40, u) + w(1), lerp(-52, -104, u) + w(2)], [lerp(84, 40, u) + w(3), lerp(-52, -104, u) + w(4)]];
     o.feet = [[lerp(-50, -18, u) + w(5), 78], [lerp(50, 18, u) + w(6), 78]];
@@ -326,7 +353,7 @@ G.drawAct = (c, W, H, t) => {
     const tap = Math.sin(t / 70) * (t < (a.tap || 0) ? 7 : 0);
     if (plain) { /* no person is needed at the desk */ }
     else if (cheer) G.stand(c, W / 2, H * .9, k * 1.15, a.look, t, { cheer: true });
-    else G.beast(c, { x: W / 2, y: H * .58, s: k * 1.15, look: a.look, t, mood: a.mood, ly: .8, hands: [[-34, 42 + tap], [34, 42 - tap]], feet: [[-20, 86], [20, 86]] });
+    else G.beast(c, { x: W / 2, y: H * .58, s: k * 1.15, look: a.look, t, ground: true, mood: a.mood, ly: .8, hands: [[-34, 42 + tap], [34, 42 - tap]], feet: [[-20, 86], [20, 86]] });
     c.fillStyle = '#7a4d2b'; c.fillRect(0, H * .82, W, H); c.fillStyle = '#c08a55'; c.fillRect(0, H * .8, W, 18);
     c.fillStyle = '#22303a'; c.beginPath(); c.roundRect(W / 2 - 74 * k, H * .8 - 78 * k, 148 * k, 80 * k, 8); c.fill(); c.fillStyle = '#ffb627'; c.beginPath(); c.arc(W / 2, H * .8 - 38 * k, 9 * k, 0, 7); c.fill();
     if (a.kind === 'call') {                                                                        // desk phone
